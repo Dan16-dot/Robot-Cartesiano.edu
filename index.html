@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Control Manipulador Cartesiano - Simulación Local</title>
+    <style>
+        :root {
+            --bg: #f0f2f5;
+            --panel: #ffffff;
+            --text: #374151;
+            --primary: #3b82f6;
+            --danger: #ef4444;
+            --success: #10b981;
+        }
+
+        body { 
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; 
+            background-color: var(--bg); 
+            color: var(--text);
+            display: flex; flex-direction: column; align-items: center; padding: 20px;
+        }
+
+        .container {
+            background: var(--panel);
+            padding: 30px;
+            border-radius: 20px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.05);
+            width: 100%; max-width: 650px;
+            text-align: center;
+        }
+
+        canvas {
+            background: #f9fafb;
+            border: 2px solid #e5e7eb;
+            border-radius: 12px;
+            margin: 20px 0;
+            cursor: crosshair;
+        }
+
+        .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        
+        button {
+            padding: 12px; border: none; border-radius: 8px; font-weight: 600;
+            cursor: pointer; transition: 0.2s; font-size: 14px;
+        }
+
+        .btn-ok { background: #dcfce7; color: #166534; }
+        .btn-ok:hover { background: var(--success); color: white; }
+
+        .btn-bad { background: #fef3c7; color: #92400e; }
+        .btn-bad:hover { background: #f59e0b; color: white; }
+
+        .btn-stop { 
+            background: #fee2e2; color: var(--danger); 
+            grid-column: span 2; border: 2px solid var(--danger);
+            margin-top: 10px;
+        }
+        .btn-stop:hover { background: var(--danger); color: white; }
+
+        #log-screen {
+            background: #1f2937; color: #10b981;
+            padding: 15px; border-radius: 8px; font-family: 'Courier New', monospace;
+            text-align: left; font-size: 12px; height: 100px; overflow-y: auto; margin-top: 15px;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2 style="font-weight: 400; margin: 0;">Módulo de Control Cartesiano</h2>
+    <p style="font-size: 0.9em; color: #6b7280;">Línea de Ensamblaje v1.0 - Simulación de Ingeniería</p>
+    
+    <canvas id="robotCanvas" width="500" height="400"></canvas>
+
+    <div class="controls">
+        <button class="btn-ok" onclick="iniciarProceso('OK')">PIEZA CALIDAD OK</button>
+        <button class="btn-bad" onclick="iniciarProceso('DEFECTO')">PIEZA DEFECTUOSA</button>
+        <button class="btn-stop" onclick="robot.activarEStop()">E-STOP: PARADA DE EMERGENCIA</button>
+    </div>
+
+    <div id="log-screen">>> Sistema inicializado. Esperando comando...</div>
+</div>
+
+<script>
+    // --- a. ABSTRACCIÓN DE HARDWARE (Clase Robot) ---
+    class RobotCartesiano {
+        constructor() {
+            this.workspace = { x: [0, 500], y: [0, 500], z: [0, 100] };
+            this.zSafe = 80;
+            this.posActual = { x: 250, y: 50, z: this.zSafe };
+            this.eStop = false;
+            this.sensorObjeto = true; // Simulación de sensor de presencia
+        }
+
+        log(msg) {
+            const screen = document.getElementById('log-screen');
+            screen.innerHTML += `<br>> ${msg}`;
+            screen.scrollTop = screen.scrollHeight;
+        }
+
+        // --- c. GESTIÓN DE ESTADOS Y EXCEPCIONES ---
+        validarLimites(x, y, z) {
+            if (x < this.workspace.x[0] || x > this.workspace.x[1] ||
+                y < this.workspace.y[0] || y > this.workspace.y[1]) {
+                throw new Error("EXCEPCIÓN: Coordenadas fuera del Workspace.");
+            }
+        }
+
+        activarEStop() {
+            this.eStop = true;
+            this.log("!!! EMERGENCY STOP ACTIVADO - SISTEMA BLOQUEADO !!!");
+            document.getElementById('log-screen').style.color = "#ef4444";
+        }
+
+        // --- b. ALGORITMO DE TRAYECTORIA SEGURA ---
+        async moverseA(x, y, z) {
+            if (this.eStop) return;
+            this.validarLimites(x, y, z);
+            
+            this.log(`Moviendo a X:${x} Y:${y} Z:${z}`);
+            
+            // Animación visual suave
+            const pasos = 30;
+            const dx = (x - this.posActual.x) / pasos;
+            const dy = (y - this.posActual.y) / pasos;
+            
+            for (let i = 0; i < pasos; i++) {
+                if (this.eStop) break;
+                this.posActual.x += dx;
+                this.posActual.y += dy;
+                this.posActual.z = z; 
+                actualizarCanvas();
+                await new Promise(r => setTimeout(r, 20));
+            }
+        }
+
+        async accionarPinza(estado) {
+            if (this.eStop) return;
+            this.log(`Pinza: ${estado ? "CERRANDO" : "ABRIENDO"}`);
+            if (estado && !this.sensorObjeto) {
+                throw new Error("FALLO: Objeto no detectado en pinza.");
+            }
+            await new Promise(r => setTimeout(r, 500));
+        }
+    }
+
+    // Instancia global
+    const robot = new RobotCartesiano();
+
+    // Lógica de simulación visual
+    const canvas = document.getElementById('robotCanvas');
+    const ctx = canvas.getContext('2d');
+
+    function actualizarCanvas() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        
+        // Dibujar Workspace
+        ctx.strokeStyle = "#e5e7eb";
+        ctx.strokeRect(50, 50, 400, 300);
+
+        // Dibujar Zonas (TUS COORDENADAS)
+        ctx.fillStyle = "#d1fae5"; ctx.fillRect(430, 330, 40, 40); // PLACE OK (500, 500)
+        ctx.fillStyle = "#fee2e2"; ctx.fillRect(30, 330, 40, 40);  // PLACE SCRAP (0, 500)
+        ctx.fillStyle = "#e0f2fe"; ctx.fillRect(230, 30, 40, 40);  // PICK ZONE
+
+        // Dibujar el Robot (Círculo azul)
+        // El tamaño del círculo representa Z (más pequeño = más alto/safe)
+        const radioVisual = robot.posActual.z === 80 ? 8 : 18;
+        
+        ctx.beginPath();
+        ctx.arc(robot.posActual.x + 0, robot.posActual.y + 0, radioVisual, 0, Math.PI * 2);
+        ctx.fillStyle = robot.eStop ? "#9ca3af" : "#3b82f6";
+        ctx.fill();
+        ctx.strokeStyle = "white"; ctx.lineWidth = 2; ctx.stroke();
+    }
+
+    async function iniciarProceso(tipo) {
+        if (robot.eStop) return;
+
+        // TUS COORDENADAS
+        const DESTINO_OK = { X: 450, Y: 350 }; // Escala visual de 500
+        const DESTINO_SCRAP = { X: 50, Y: 350 }; // Escala visual de 0
+
+        const destino = (tipo === "DEFECTO") ? DESTINO_SCRAP : DESTINO_OK;
+
+        try {
+            // FLUJO DE TRAYECTORIA SEGURA
+            // 1. Subir Z safe
+            await robot.moverseA(robot.posActual.x, robot.posActual.y, robot.zSafe);
+            // 2. Moverse en plano XY
+            await robot.moverseA(destino.X, destino.Y, robot.zSafe);
+            // 3. Bajar Z y soltar
+            await robot.moverseA(destino.X, destino.Y, 10);
+            await robot.accionarPinza(false);
+            
+            robot.log(">>> CICLO FINALIZADO CON ÉXITO.");
+        } catch (err) {
+            robot.log(err.message);
+        }
+    }
+
+    // Dibujo inicial
+    actualizarCanvas();
+</script>
+
+</body>
+</html>
